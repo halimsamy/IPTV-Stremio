@@ -755,7 +755,6 @@ class M3UEPGAddon {
 
     async ensureSeriesInfo(seriesId) {
         if (!seriesId) return null;
-        if (this.seriesInfoCache.has(seriesId)) return this.seriesInfoCache.get(seriesId);
 
         try {
             const providerModule = require(`./src/js/providers/${this.providerName}Provider.js`);

@@ -480,6 +480,64 @@ async function runArabicNormalizationSearchTests() {
     directProvider.fetchData = originalFetchData;
 }
 
+async function runSeriesEpisodeRevalidationTests() {
+    process.env.CACHE_ENABLED = 'true';
+
+    const xtreamProvider = require('../src/js/providers/xtreamProvider');
+    const createAddon = require('../addon');
+    const originalFetchData = xtreamProvider.fetchData;
+    const originalFetchSeriesInfo = xtreamProvider.fetchSeriesInfo;
+    let fetchSeriesInfoCalls = 0;
+
+    xtreamProvider.fetchData = async (addonInstance) => {
+        addonInstance.channels = [];
+        addonInstance.movies = [];
+        addonInstance.series = [{
+            id: 'iptv_series_revalidation',
+            series_id: 'revalidation',
+            type: 'series',
+            name: 'Revalidation Test',
+            attributes: {}
+        }];
+        addonInstance.epgData = {};
+    };
+    xtreamProvider.fetchSeriesInfo = async () => {
+        fetchSeriesInfoCalls += 1;
+        return {
+            videos: Array.from({ length: fetchSeriesInfoCalls }, (_, index) => ({
+                id: `iptv_series_ep_${index + 1}`,
+                title: `Episode ${index + 1}`,
+                season: 1,
+                episode: index + 1,
+                url: `https://example.com/${index + 1}.mp4`
+            })),
+            fetchedAt: Date.now()
+        };
+    };
+
+    try {
+        const iface = await createAddon({
+            provider: 'xtream',
+            xtreamUrl: 'https://revalidation.example.com',
+            xtreamUsername: 'demo-user',
+            xtreamPassword: 'demo-pass',
+            includeSeries: true,
+            enableEpg: false,
+            debug: false
+        });
+
+        const first = await iface.get('meta', 'series', 'iptv_series_revalidation', {}, {});
+        const second = await iface.get('meta', 'series', 'iptv_series_revalidation', {}, {});
+
+        assert.strictEqual(first.meta.videos.length, 1);
+        assert.strictEqual(second.meta.videos.length, 2);
+        assert.strictEqual(fetchSeriesInfoCalls, 2);
+    } finally {
+        xtreamProvider.fetchData = originalFetchData;
+        xtreamProvider.fetchSeriesInfo = originalFetchSeriesInfo;
+    }
+}
+
 async function runXtreamProxyRequestTests() {
     const fetchModulePath = require.resolve('node-fetch');
     const providerModulePath = require.resolve('../src/js/providers/xtreamProvider');
@@ -588,6 +646,7 @@ async function runXtreamProxyCacheKeyTests() {
     await runHomeCategoryLimitConfigTests();
     await runMetaSanitizationTests();
     await runArabicNormalizationSearchTests();
+    await runSeriesEpisodeRevalidationTests();
     await runXtreamProxyRequestTests();
     await runXtreamProxyCacheKeyTests();
     console.log('ok');
