@@ -594,6 +594,62 @@ async function runXtreamProxyRequestTests() {
     }
 }
 
+async function runXtreamSeriesFailureTests() {
+    const fetchModulePath = require.resolve('node-fetch');
+    const providerModulePath = require.resolve('../src/js/providers/xtreamProvider');
+    const originalFetchModule = require.cache[fetchModulePath];
+    const originalProviderModule = require.cache[providerModulePath];
+    let seriesResponse;
+
+    require.cache[fetchModulePath] = {
+        id: fetchModulePath,
+        filename: fetchModulePath,
+        loaded: true,
+        exports: async (url) => url.endsWith('action=get_series')
+            ? seriesResponse()
+            : { ok: true, json: async () => [] }
+    };
+    delete require.cache[providerModulePath];
+
+    try {
+        const xtreamProvider = require('../src/js/providers/xtreamProvider');
+        const previous = [{ id: 'iptv_series_1' }];
+        const errors = [];
+        const addonInstance = {
+            config: {
+                xtreamUrl: 'https://panel.example.com',
+                xtreamUsername: 'demo-user',
+                xtreamPassword: 'demo-pass'
+            },
+            series: previous,
+            log: { error: (...args) => errors.push(args.join(' ')) }
+        };
+
+        const failures = [
+            () => { throw Object.assign(new Error('request to https://x/?password=demo-pass failed'), { code: 'ECONNRESET' }); },
+            () => ({ ok: false, status: 403 }),
+            () => ({ ok: true, json: async () => ({}) }),
+            () => ({ ok: true, json: async () => [] })
+        ];
+        for (const failure of failures) {
+            seriesResponse = failure;
+            await xtreamProvider.fetchData(addonInstance);
+            assert.strictEqual(addonInstance.series, previous, 'failed series fetch should keep the previous list');
+        }
+        assert.strictEqual(errors.length, failures.length);
+        assert.ok(!errors.join().includes('demo-pass'), 'credentials should not be logged');
+
+        seriesResponse = () => ({ ok: true, json: async () => [{ series_id: 2, name: 'New' }] });
+        await xtreamProvider.fetchData(addonInstance);
+        assert.deepStrictEqual(addonInstance.series.map(s => s.id), ['iptv_series_2']);
+    } finally {
+        delete require.cache[providerModulePath];
+        if (originalProviderModule) require.cache[providerModulePath] = originalProviderModule;
+        if (originalFetchModule) require.cache[fetchModulePath] = originalFetchModule;
+        else delete require.cache[fetchModulePath];
+    }
+}
+
 async function runXtreamProxyCacheKeyTests() {
     process.env.CACHE_ENABLED = 'true';
 
@@ -648,6 +704,7 @@ async function runXtreamProxyCacheKeyTests() {
     await runArabicNormalizationSearchTests();
     await runSeriesEpisodeRevalidationTests();
     await runXtreamProxyRequestTests();
+    await runXtreamSeriesFailureTests();
     await runXtreamProxyCacheKeyTests();
     console.log('ok');
 })().catch((error) => {

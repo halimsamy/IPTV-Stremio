@@ -72,7 +72,7 @@ async function fetchData(addonInstance) {
 
     let nextChannels = [];
     let nextMovies = [];
-    let nextSeries = config.includeSeries !== false ? [] : addonInstance.series;
+    let nextSeries = addonInstance.series;
     let nextEpgData = {};
 
     if (xtreamUseM3U) {
@@ -215,31 +215,31 @@ async function fetchData(addonInstance) {
                         }
                     }
                 } catch { /* ignore */ }
-                if (seriesResp.ok) {
-                    const seriesList = await seriesResp.json();
-                    if (Array.isArray(seriesList)) {
-                        nextSeries = seriesList.map(s => {
-                            const cat = seriesCatMap[s.category_id] || s.category_name || 'Series';
-                            return {
-                                id: `iptv_series_${s.series_id}`,
-                                series_id: s.series_id,
-                                name: s.name,
-                                type: 'series',
-                                poster: s.cover,
-                                plot: s.plot,
-                                addedAt: normalizeReleased(s.last_modified || s.releaseDate || null),
-                                category: cat,
-                                attributes: {
-                                    'tvg-logo': s.cover,
-                                    'group-title': cat,
-                                    'plot': s.plot
-                                }
-                            };
-                        });
-                    }
-                }
+                if (!seriesResp.ok) throw new Error(`HTTP ${seriesResp.status}`);
+                const seriesList = await seriesResp.json();
+                if (!Array.isArray(seriesList)) throw new Error('unexpected response');
+                if (!seriesList.length && nextSeries.length) throw new Error('empty response');
+                nextSeries = seriesList.map(s => {
+                    const cat = seriesCatMap[s.category_id] || s.category_name || 'Series';
+                    return {
+                        id: `iptv_series_${s.series_id}`,
+                        series_id: s.series_id,
+                        name: s.name,
+                        type: 'series',
+                        poster: s.cover,
+                        plot: s.plot,
+                        addedAt: normalizeReleased(s.last_modified || s.releaseDate || null),
+                        category: cat,
+                        attributes: {
+                            'tvg-logo': s.cover,
+                            'group-title': cat,
+                            'plot': s.plot
+                        }
+                    };
+                });
             } catch (e) {
-                // Series optional
+                // Series optional: keep the previous list. Fetch error messages contain the credentialed URL, so prefer code/type.
+                addonInstance.log.error('[UPDATE] Series fetch failed, keeping previous list:', e.code || e.type || e.message);
             }
         }
     }
